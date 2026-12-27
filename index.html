@@ -1,153 +1,128 @@
-const { createClient } = require('@supabase/supabase-js');
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Safinet Club — الحضور والاشتراكات</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#111111" />
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f1115; color: #f3f4f6; margin: 0; padding: 20px; }
+    .card { max-width: 460px; margin: 40px auto; background: #181b22; border: 1px solid #2b303c; border-radius: 14px; padding: 24px; }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    p.sub { margin: 0 0 20px; color: #9ca3af; font-size: 14px; }
+    label { display: block; margin-top: 12px; font-size: 13px; color: #d1d5db; }
+    input, select, button { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 11px 12px; border-radius: 10px; border: 1px solid #343a48; background: #101217; color: #fff; font-size: 15px; }
+    button { background: #fff; color: #111; font-weight: 700; cursor: pointer; margin-top: 16px; border: none; }
+    .msg { margin-top: 12px; font-size: 13px; color: #f87171; min-height: 18px; }
+    .app { max-width: 900px; margin: 0 auto; display: none; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
+    .panel { background: #181b22; border: 1px solid #2b303c; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #252a34; font-size: 14px; }
+    .row:last-child { border-bottom: none; }
+    .btn-sm { width: auto; padding: 7px 12px; margin: 0; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="card" id="authCard">
+    <h1>Safinet Club</h1>
+    <p class="sub">إدارة الحضور والاشتراكات — باتنة</p>
+    <label>الحساب</label>
+    <select id="userSelect"><option value="">جاري التحميل...</option></select>
+    <label>رمز PIN</label>
+    <input id="pinInput" type="password" inputmode="numeric" placeholder="أدخل رمز PIN" />
+    <button id="loginBtn">دخول</button>
+    <div class="msg" id="authMsg"></div>
+  </div>
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
+  <div class="app" id="appView">
+    <div class="top">
+      <div>
+        <h1 id="userTitle"></h1>
+        <p class="sub" id="packInfo"></p>
+      </div>
+      <button class="btn-sm" id="logoutBtn">خروج</button>
+    </div>
+    <div class="panel">
+      <h3>الحضور</h3>
+      <div id="attList"></div>
+    </div>
+    <div class="panel">
+      <h3>الاشتراكات</h3>
+      <div id="subList"></div>
+    </div>
+  </div>
 
-const json = (statusCode, body) => ({
-  statusCode,
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
-});
+  <script>
+    const API = '/.netlify/functions/api';
+    let sessionAuth = null;
 
-exports.handler = async (event) => {
-  if (event.httpMethod !== 'POST') return json(405, { error: 'Method not allowed' });
-
-  let data = {};
-  try {
-    data = JSON.parse(event.body || '{}');
-  } catch {
-    return json(400, { error: 'Bad JSON' });
-  }
-
-  const { action } = data;
-
-  if (action === 'list_users') {
-    const { data: members, error } = await supabase
-      .from('members')
-      .select('id, name, role')
-      .eq('approved', true)
-      .order('name');
-    if (error) return json(500, { error: error.message });
-    return json(200, { members });
-  }
-
-  if (action === 'signup') {
-    const { name, phone, pin } = data;
-    if (!name || !pin) return json(400, { error: 'Missing fields' });
-    const { error } = await supabase.from('members').insert({
-      name: String(name).trim(),
-      phone: String(phone || '').trim(),
-      pin: String(pin).trim(),
-      role: 'متدرب',
-      approved: false,
-    });
-    if (error) return json(500, { error: error.message });
-    return json(200, { ok: true });
-  }
-
-  const { userId, pin } = data;
-  const { data: actor } = await supabase
-    .from('members')
-    .select('*')
-    .eq('id', userId)
-    .eq('pin', String(pin || '').trim())
-    .eq('approved', true)
-    .single();
-
-  if (!actor) return json(401, { error: 'Invalid credentials' });
-
-  const isCoach = actor.role === 'مدرب';
-
-  if (action === 'fetch_all') {
-    const [{ data: settings }, { data: sessions }] = await Promise.all([
-      supabase.from('club_settings').select('pack_limit').eq('id', 1).single(),
-      supabase.from('sessions').select('*'),
-    ]);
-
-    if (isCoach) {
-      const [{ data: members }, { data: pending }, { data: attendance }, { data: subscriptions }] =
-        await Promise.all([
-          supabase.from('members').select('*').eq('approved', true).order('created_at', { ascending: false }),
-          supabase.from('members').select('*').eq('approved', false).order('created_at', { ascending: false }),
-          supabase.from('attendance').select('*'),
-          supabase.from('subscriptions').select('*'),
-        ]);
-      return json(200, {
-        user: { id: actor.id, name: actor.name, role: actor.role },
-        packLimit: settings?.pack_limit || 8,
-        members: members || [],
-        pending: pending || [],
-        sessions: sessions || [],
-        attendance: attendance || [],
-        subscriptions: subscriptions || [],
+    async function api(payload) {
+      const res = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
       });
-    } else {
-      const [{ data: attendance }, { data: subscriptions }] = await Promise.all([
-        supabase.from('attendance').select('*').eq('member_id', actor.id),
-        supabase.from('subscriptions').select('*').eq('member_id', actor.id),
-      ]);
-      return json(200, {
-        user: { id: actor.id, name: actor.name, role: actor.role },
-        packLimit: settings?.pack_limit || 8,
-        members: [{ id: actor.id, name: actor.name, phone: actor.phone, role: actor.role }],
-        pending: [],
-        sessions: sessions || [],
-        attendance: attendance || [],
-        subscriptions: subscriptions || [],
-      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'خطأ في الاتصال');
+      return data;
     }
-  }
 
-  if (!isCoach) return json(403, { error: 'Coach only' });
+    async function loadUsers() {
+      const sel = document.getElementById('userSelect');
+      try {
+        const data = await api({ action: 'list_users' });
+        const users = data.members || [];
+        sel.innerHTML = users.length
+          ? users.map(u => `<option value="${u.id}">${u.name} (${u.role})</option>`).join('')
+          : '<option value="">لا يوجد حسابات مفعلة</option>';
+      } catch (e) {
+        sel.innerHTML = '<option value="">تعذر جلب الحسابات</option>';
+        document.getElementById('authMsg').textContent = e.message;
+      }
+    }
 
-  if (action === 'approve_member') {
-    await supabase.from('members').update({ approved: true }).eq('id', data.targetId);
-    return json(200, { ok: true });
-  }
-  if (action === 'delete_member') {
-    await supabase.from('members').delete().eq('id', data.targetId);
-    return json(200, { ok: true });
-  }
-  if (action === 'add_member') {
-    await supabase.from('members').insert({ ...data.member, approved: true });
-    return json(200, { ok: true });
-  }
-  if (action === 'edit_member') {
-    await supabase
-      .from('members')
-      .update({ name: data.name, pin: data.pin })
-      .eq('id', data.targetId);
-    return json(200, { ok: true });
-  }
-  if (action === 'add_session') {
-    await supabase.from('sessions').insert(data.session);
-    return json(200, { ok: true });
-  }
-  if (action === 'delete_session') {
-    await supabase.from('sessions').delete().eq('id', data.targetId);
-    return json(200, { ok: true });
-  }
-  if (action === 'mark_att') {
-    await supabase.from('attendance').upsert(
-      { att_date: data.att_date, member_id: data.member_id, status: data.status },
-      { onConflict: 'att_date,member_id' }
-    );
-    return json(200, { ok: true });
-  }
-  if (action === 'save_limit') {
-    await supabase.from('club_settings').upsert({ id: 1, pack_limit: data.packLimit });
-    return json(200, { ok: true });
-  }
-  if (action === 'upsert_sub') {
-    await supabase.from('subscriptions').upsert(data.sub, { onConflict: 'member_id,month' });
-    return json(200, { ok: true });
-  }
-  if (action === 'delete_sub') {
-    await supabase.from('subscriptions').delete().eq('id', data.targetId);
-    return json(200, { ok: true });
-  }
+    document.getElementById('loginBtn').addEventListener('click', async () => {
+      const userId = document.getElementById('userSelect').value;
+      const pin = document.getElementById('pinInput').value.trim();
+      const msg = document.getElementById('authMsg');
+      msg.textContent = '';
+      if (!userId || !pin) { msg.textContent = 'اختر الحساب وأدخل PIN'; return; }
+      try {
+        const data = await api({ action: 'fetch_all', userId, pin });
+        sessionAuth = { userId, pin };
+        renderApp(data);
+      } catch (e) {
+        msg.textContent = e.message;
+      }
+    });
 
-  return json(400, { error: 'Unknown action' });
-};
+    function renderApp(data) {
+      document.getElementById('authCard').style.display = 'none';
+      document.getElementById('appView').style.display = 'block';
+      document.getElementById('userTitle').textContent = `${data.user.name} — ${data.user.role}`;
+      document.getElementById('packInfo').textContent = `حد الحصص في الباقة: ${data.packLimit}`;
+      const att = data.attendance || [];
+      document.getElementById('attList').innerHTML = att.length
+        ? att.map(a => `<div class="row"><span>${a.att_date || ''}</span><span>${a.status || ''}</span></div>`).join('')
+        : '<div class="row"><span>لا توجد سجلات حضور</span></div>';
+      const subs = data.subscriptions || [];
+      document.getElementById('subList').innerHTML = subs.length
+        ? subs.map(s => `<div class="row"><span>${s.month || ''}</span><span>${s.status || s.sessions_used || ''}</span></div>`).join('')
+        : '<div class="row"><span>لا توجد اشتراكات</span></div>';
+    }
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      sessionAuth = null;
+      document.getElementById('pinInput').value = '';
+      document.getElementById('appView').style.display = 'none';
+      document.getElementById('authCard').style.display = 'block';
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+    loadUsers();
+  </script>
+</body>
+</html>
