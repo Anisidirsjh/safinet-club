@@ -348,3 +348,7 @@
   </script>
 </body>
 </html>
+const isCoach = state.user.role === 'مدرب';
+$('coachPanels').style.display = isCoach ? 'grid' : 'none';
+$('coachAttBar').style.display = isCoach ? 'flex' : 'none';
+$('coachSubBar').style.display = isCoach ? 'flex' : 'none';
