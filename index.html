@@ -3,121 +3,343 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Safinet Club — الحضور والاشتراكات</title>
+  <title>Safinet Club</title>
   <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#111111" />
+  <meta name="theme-color" content="#0b0d12" />
   <style>
-    body { font-family: system-ui, sans-serif; background: #0f1115; color: #f3f4f6; margin: 0; padding: 20px; }
-    .card { max-width: 460px; margin: 40px auto; background: #181b22; border: 1px solid #2b303c; border-radius: 14px; padding: 24px; }
-    h1 { margin: 0 0 8px; font-size: 22px; }
-    p.sub { margin: 0 0 20px; color: #9ca3af; font-size: 14px; }
-    label { display: block; margin-top: 12px; font-size: 13px; color: #d1d5db; }
-    input, select, button { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 11px 12px; border-radius: 10px; border: 1px solid #343a48; background: #101217; color: #fff; font-size: 15px; }
-    button { background: #fff; color: #111; font-weight: 700; cursor: pointer; margin-top: 16px; border: none; }
-    .msg { margin-top: 12px; font-size: 13px; color: #f87171; min-height: 18px; }
-    .app { max-width: 900px; margin: 0 auto; display: none; }
-    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
-    .panel { background: #181b22; border: 1px solid #2b303c; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
-    .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #252a34; font-size: 14px; }
-    .row:last-child { border-bottom: none; }
-    .btn-sm { width: auto; padding: 7px 12px; margin: 0; font-size: 13px; }
+    :root { --bg:#0b0d12; --card:#141821; --line:#272e3f; --txt:#f4f6fb; --mut:#9aa4b8; --acc:#ffffff; --accTxt:#0b0d12; --ok:#22c55e; --err:#ef4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--txt); }
+    .wrap { max-width:980px; margin:0 auto; padding:18px; }
+    .auth { max-width:440px; margin:36px auto; background:var(--card); border:1px solid var(--line); border-radius:18px; padding:22px; }
+    .brand { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; }
+    .brand h1 { margin:0; font-size:21px; }
+    .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:#1e2534; color:#dce4f5; border:1px solid var(--line); }
+    .tabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:14px 0 18px; }
+    .tab { padding:10px; border-radius:12px; border:1px solid var(--line); background:#0f131b; color:var(--mut); font-weight:700; cursor:pointer; }
+    .tab.active { background:var(--acc); color:var(--accTxt); border-color:var(--acc); }
+    label { display:block; margin-top:12px; font-size:13px; color:var(--mut); }
+    input, select { width:100%; margin-top:6px; padding:11px 12px; border-radius:12px; border:1px solid var(--line); background:#0f131b; color:var(--txt); font-size:15px; }
+    .btn { width:100%; margin-top:16px; padding:12px; border-radius:12px; border:1px solid var(--line); background:var(--acc); color:var(--accTxt); font-weight:800; font-size:15px; cursor:pointer; }
+    .btn.sec { background:#1b2130; color:var(--txt); width:auto; margin:0; padding:8px 12px; font-size:13px; }
+    .btn.ok { background:var(--ok); color:#07140b; border:none; width:auto; margin:0; padding:7px 11px; font-size:12px; }
+    .btn.err { background:var(--err); color:#fff; border:none; width:auto; margin:0; padding:7px 11px; font-size:12px; }
+    .msg { margin-top:12px; font-size:13px; min-height:18px; color:#fda4af; }
+    .msg.ok { color:#86efac; }
+    .dash { display:none; }
+    .topbar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; background:var(--card); border:1px solid var(--line); border-radius:18px; padding:16px; margin-bottom:14px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:16px; }
+    .card h2 { margin:0 0 12px; font-size:16px; }
+    .item { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid #1f2635; font-size:14px; }
+    .item:last-child { border-bottom:none; }
+    .row-in { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+    .row-in input, .row-in select { flex:1 1 130px; margin-top:0; }
+    .muted { color:var(--mut); font-size:13px; }
   </style>
 </head>
 <body>
-  <div class="card" id="authCard">
-    <h1>Safinet Club</h1>
-    <p class="sub">إدارة الحضور والاشتراكات — باتنة</p>
-    <label>الحساب</label>
-    <select id="userSelect"><option value="">جاري التحميل...</option></select>
-    <label>رمز PIN</label>
-    <input id="pinInput" type="password" inputmode="numeric" placeholder="أدخل رمز PIN" />
-    <button id="loginBtn">دخول</button>
+  <div class="auth" id="authBox">
+    <div class="brand">
+      <h1>Safinet Club</h1>
+      <span class="badge">باتنة</span>
+    </div>
+    <div class="muted">تسجيل الحضور والاشتراكات بالـ PIN</div>
+
+    <div class="tabs">
+      <button type="button" class="tab active" id="tLogin">دخول</button>
+      <button type="button" class="tab" id="tSignup">إنشاء حساب</button>
+    </div>
+
+    <form id="loginForm">
+      <label>الحساب</label>
+      <select id="loginUser"><option value="">جاري التحميل...</option></select>
+      <label>رمز PIN</label>
+      <input id="loginPin" type="password" inputmode="numeric" placeholder="••••" required />
+      <button type="submit" class="btn">دخول</button>
+    </form>
+
+    <form id="signupForm" style="display:none;">
+      <label>الاسم الكامل</label>
+      <input id="suName" type="text" placeholder="مثال: إيدير طارق أو اسم المتدرب" required />
+      <label>رقم الهاتف</label>
+      <input id="suPhone" type="tel" inputmode="tel" placeholder="0550..." />
+      <label>رمز PIN</label>
+      <input id="suPin" type="password" inputmode="numeric" placeholder="اختر رمز PIN" required />
+      <button type="submit" class="btn">إنشاء حساب</button>
+    </form>
+
     <div class="msg" id="authMsg"></div>
   </div>
 
-  <div class="app" id="appView">
-    <div class="top">
+  <div class="wrap dash" id="dashBox">
+    <div class="topbar">
       <div>
-        <h1 id="userTitle"></h1>
-        <p class="sub" id="packInfo"></p>
+        <div style="font-size:19px;font-weight:800;" id="meTitle"></div>
+        <div class="muted" id="meMeta"></div>
       </div>
-      <button class="btn-sm" id="logoutBtn">خروج</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn sec" id="refreshBtn">تحديث</button>
+        <button type="button" class="btn sec" id="logoutBtn">خروج</button>
+      </div>
     </div>
-    <div class="panel">
-      <h3>الحضور</h3>
-      <div id="attList"></div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>الحضور</h2>
+        <div class="row-in" id="coachAttBar" style="display:none;">
+          <select id="attMember"></select>
+          <input id="attDate" type="date" />
+          <select id="attStatus">
+            <option value="حاضر">حاضر</option>
+            <option value="غائب">غائب</option>
+          </select>
+          <button type="button" class="btn ok" id="markAttBtn">تسجيل</button>
+        </div>
+        <div id="attList" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>الاشتراكات</h2>
+        <div class="row-in" id="coachSubBar" style="display:none;">
+          <select id="subMember"></select>
+          <input id="subMonth" type="month" />
+          <input id="subStatus" type="text" placeholder="مثال: خالص / 8 حصص" />
+          <button type="button" class="btn ok" id="saveSubBtn">حفظ</button>
+        </div>
+        <div id="subList" style="margin-top:10px;"></div>
+      </div>
     </div>
-    <div class="panel">
-      <h3>الاشتراكات</h3>
-      <div id="subList"></div>
+
+    <div class="grid" id="coachPanels" style="display:none;margin-top:14px;">
+      <div class="card">
+        <h2>طلبات الانضمام</h2>
+        <div id="pendingList"></div>
+      </div>
+
+      <div class="card">
+        <h2>الأعضاء والباقة</h2>
+        <div class="row-in">
+          <input id="packLimitInput" type="number" min="1" placeholder="حد الحصص" />
+          <button type="button" class="btn sec" id="saveLimitBtn">حفظ الحد</button>
+        </div>
+        <div id="membersList" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>الحصص</h2>
+        <div class="row-in">
+          <input id="sessionTitle" type="text" placeholder="عنوان الحصة" />
+          <input id="sessionDate" type="date" />
+          <button type="button" class="btn ok" id="addSessionBtn">إضافة</button>
+        </div>
+        <div id="sessionsList" style="margin-top:10px;"></div>
+      </div>
     </div>
   </div>
 
   <script>
     const API = '/.netlify/functions/api';
-    let sessionAuth = null;
+    let creds = null;
+    let state = null;
 
-    async function api(payload) {
-      const res = await fetch(API, {
+    const $ = id => document.getElementById(id);
+
+    async function callApi(payload) {
+      const r = await fetch(API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'خطأ في الاتصال');
-      return data;
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'خطأ في الخادم');
+      return j;
     }
+
+    function setMsg(text, ok = false) {
+      const el = $('authMsg');
+      el.textContent = text;
+      el.className = ok ? 'msg ok' : 'msg';
+    }
+
+    function switchTab(mode) {
+      const login = mode === 'login';
+      $('tLogin').classList.toggle('active', login);
+      $('tSignup').classList.toggle('active', !login);
+      $('loginForm').style.display = login ? 'block' : 'none';
+      $('signupForm').style.display = login ? 'none' : 'block';
+      setMsg('');
+    }
+
+    $('tLogin').onclick = () => switchTab('login');
+    $('tSignup').onclick = () => switchTab('signup');
 
     async function loadUsers() {
-      const sel = document.getElementById('userSelect');
       try {
-        const data = await api({ action: 'list_users' });
-        const users = data.members || [];
-        sel.innerHTML = users.length
-          ? users.map(u => `<option value="${u.id}">${u.name} (${u.role})</option>`).join('')
+        const j = await callApi({ action: 'list_users' });
+        const list = j.members || [];
+        $('loginUser').innerHTML = list.length
+          ? list.map(u => `<option value="${u.id}">${u.name} — ${u.role}</option>`).join('')
           : '<option value="">لا يوجد حسابات مفعلة</option>';
       } catch (e) {
-        sel.innerHTML = '<option value="">تعذر جلب الحسابات</option>';
-        document.getElementById('authMsg').textContent = e.message;
+        $('loginUser').innerHTML = '<option value="">تعذر التحميل</option>';
+        setMsg(e.message);
       }
     }
 
-    document.getElementById('loginBtn').addEventListener('click', async () => {
-      const userId = document.getElementById('userSelect').value;
-      const pin = document.getElementById('pinInput').value.trim();
-      const msg = document.getElementById('authMsg');
-      msg.textContent = '';
-      if (!userId || !pin) { msg.textContent = 'اختر الحساب وأدخل PIN'; return; }
+    $('loginForm').onsubmit = async ev => {
+      ev.preventDefault();
+      const userId = $('loginUser').value;
+      const pin = $('loginPin').value.trim();
+      if (!userId || !pin) return setMsg('اختر الحساب وأدخل PIN');
       try {
-        const data = await api({ action: 'fetch_all', userId, pin });
-        sessionAuth = { userId, pin };
-        renderApp(data);
+        creds = { userId, pin };
+        state = await callApi({ action: 'fetch_all', userId, pin });
+        renderDash();
       } catch (e) {
-        msg.textContent = e.message;
+        creds = null;
+        setMsg(e.message);
       }
-    });
+    };
 
-    function renderApp(data) {
-      document.getElementById('authCard').style.display = 'none';
-      document.getElementById('appView').style.display = 'block';
-      document.getElementById('userTitle').textContent = `${data.user.name} — ${data.user.role}`;
-      document.getElementById('packInfo').textContent = `حد الحصص في الباقة: ${data.packLimit}`;
-      const att = data.attendance || [];
-      document.getElementById('attList').innerHTML = att.length
-        ? att.map(a => `<div class="row"><span>${a.att_date || ''}</span><span>${a.status || ''}</span></div>`).join('')
-        : '<div class="row"><span>لا توجد سجلات حضور</span></div>';
-      const subs = data.subscriptions || [];
-      document.getElementById('subList').innerHTML = subs.length
-        ? subs.map(s => `<div class="row"><span>${s.month || ''}</span><span>${s.status || s.sessions_used || ''}</span></div>`).join('')
-        : '<div class="row"><span>لا توجد اشتراكات</span></div>';
+    $('signupForm').onsubmit = async ev => {
+      ev.preventDefault();
+      const name = $('suName').value.trim();
+      const phone = $('suPhone').value.trim();
+      const pin = $('suPin').value.trim();
+      try {
+        await callApi({ action: 'signup', name, phone, pin });
+        $('signupForm').reset();
+        setMsg('تم إنشاء الطلب. انتظر تفعيل الحساب من المدرب.', true);
+        loadUsers();
+      } catch (e) {
+        setMsg(e.message);
+      }
+    };
+
+    async function refreshAll() {
+      if (!creds) return;
+      state = await callApi({ action: 'fetch_all', ...creds });
+      renderDash();
     }
 
-    document.getElementById('logoutBtn').addEventListener('click', () => {
-      sessionAuth = null;
-      document.getElementById('pinInput').value = '';
-      document.getElementById('appView').style.display = 'none';
-      document.getElementById('authCard').style.display = 'block';
-    });
+    function renderDash() {
+      $('authBox').style.display = 'none';
+      $('dashBox').style.display = 'block';
+      const u = state.user;
+      const isCoach = u.role === 'مدرب';
+      $('meTitle').textContent = u.name;
+      $('meMeta').textContent = `${u.role} • حد الباقة: ${state.packLimit}`;
+
+      $('coachAttBar').style.display = isCoach ? 'flex' : 'none';
+      $('coachSubBar').style.display = isCoach ? 'flex' : 'none';
+      $('coachPanels').style.display = isCoach ? 'grid' : 'none';
+
+      const members = state.members || [];
+      const memberOpts = members.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+      $('attMember').innerHTML = memberOpts;
+      $('subMember').innerHTML = memberOpts;
+      $('packLimitInput').value = state.packLimit;
+
+      const nameById = Object.fromEntries(members.map(m => [m.id, m.name]));
+
+      $('attList').innerHTML = (state.attendance || []).length
+        ? state.attendance.map(a => `<div class="item"><span>${nameById[a.member_id] || a.member_id}</span><span class="muted">${a.att_date || ''} • ${a.status || ''}</span></div>`).join('')
+        : '<div class="muted">لا يوجد حضور</div>';
+
+      $('subList').innerHTML = (state.subscriptions || []).length
+        ? state.subscriptions.map(s => `<div class="item"><span>${nameById[s.member_id] || s.member_id}</span><span class="muted">${s.month || ''} • ${s.status || ''}</span></div>`).join('')
+        : '<div class="muted">لا توجد اشتراكات</div>';
+
+      if (isCoach) {
+        $('pendingList').innerHTML = (state.pending || []).length
+          ? state.pending.map(p => `<div class="item"><span>${p.name} <span class="muted">(${p.phone || ''})</span></span><button type="button" class="btn ok" onclick="act('approve_member','${p.id}')">تفعيل</button></div>`).join('')
+          : '<div class="muted">لا توجد طلبات معلقة</div>';
+
+        $('membersList').innerHTML = members.map(m => `<div class="item"><span>${m.name} <span class="muted">(${m.role})</span></span><button type="button" class="btn err" onclick="act('delete_member','${m.id}')">حذف</button></div>`).join('');
+
+        $('sessionsList').innerHTML = (state.sessions || []).length
+          ? state.sessions.map(s => `<div class="item"><span>${s.title || s.name || 'حصة'} <span class="muted">${s.session_date || ''}</span></span><button type="button" class="btn err" onclick="act('delete_session','${s.id}')">حذف</button></div>`).join('')
+          : '<div class="muted">لا توجد حصص</div>';
+      }
+    }
+
+    window.act = async (action, targetId) => {
+      try {
+        await callApi({ action, ...creds, targetId });
+        await refreshAll();
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+
+    $('markAttBtn').onclick = async () => {
+      try {
+        await callApi({
+          action: 'mark_att',
+          ...creds,
+          data: {
+            member_id: $('attMember').value,
+            att_date: $('attDate').value || new Date().toISOString().slice(0, 10),
+            status: $('attStatus').value
+          }
+        });
+        await refreshAll();
+      } catch (e) { alert(e.message); }
+    };
+
+    $('saveSubBtn').onclick = async () => {
+      try {
+        await callApi({
+          action: 'upsert_sub',
+          ...creds,
+          subData: {
+            member_id: $('subMember').value,
+            month: $('subMonth').value || new Date().toISOString().slice(0, 7),
+            status: $('subStatus').value.trim() || 'خالص'
+          }
+        });
+        await refreshAll();
+      } catch (e) { alert(e.message); }
+    };
+
+    $('saveLimitBtn').onclick = async () => {
+      try {
+        await callApi({
+          action: 'save_limit',
+          ...creds,
+          data: { packLimit: Number($('packLimitInput').value || 8) }
+        });
+        await refreshAll();
+      } catch (e) { alert(e.message); }
+    };
+
+    $('addSessionBtn').onclick = async () => {
+      try {
+        await callApi({
+          action: 'add_session',
+          ...creds,
+          data: {
+            session: {
+              title: $('sessionTitle').value.trim() || 'حصة تدريبية',
+              session_date: $('sessionDate').value || new Date().toISOString().slice(0, 10)
+            }
+          }
+        });
+        $('sessionTitle').value = '';
+        await refreshAll();
+      } catch (e) { alert(e.message); }
+    };
+
+    $('refreshBtn').onclick = () => refreshAll().catch(e => alert(e.message));
+    $('logoutBtn').onclick = () => {
+      creds = null;
+      state = null;
+      $('loginPin').value = '';
+      $('dashBox').style.display = 'none';
+      $('authBox').style.display = 'block';
+      loadUsers();
+    };
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
