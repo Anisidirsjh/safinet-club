@@ -1,0 +1,10 @@
+{
+  "name": "نادي الصافنات",
+  "short_name": "الصافنات",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f3f4f6",
+  "theme_color": "#000000",
+  "dir": "rtl",
+  "lang": "ar"
+}

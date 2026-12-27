@@ -1,0 +1,153 @@
+const { createClient } = require('@supabase/supabase-js');
+
+const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_SERVICE_ROLE_KEY
+);
+
+const json = (statusCode, body) => ({
+  statusCode,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+exports.handler = async (event) => {
+  if (event.httpMethod !== 'POST') return json(405, { error: 'Method not allowed' });
+
+  let data = {};
+  try {
+    data = JSON.parse(event.body || '{}');
+  } catch {
+    return json(400, { error: 'Bad JSON' });
+  }
+
+  const { action } = data;
+
+  if (action === 'list_users') {
+    const { data: members, error } = await supabase
+      .from('members')
+      .select('id, name, role')
+      .eq('approved', true)
+      .order('name');
+    if (error) return json(500, { error: error.message });
+    return json(200, { members });
+  }
+
+  if (action === 'signup') {
+    const { name, phone, pin } = data;
+    if (!name || !pin) return json(400, { error: 'Missing fields' });
+    const { error } = await supabase.from('members').insert({
+      name: String(name).trim(),
+      phone: String(phone || '').trim(),
+      pin: String(pin).trim(),
+      role: 'متدرب',
+      approved: false,
+    });
+    if (error) return json(500, { error: error.message });
+    return json(200, { ok: true });
+  }
+
+  const { userId, pin } = data;
+  const { data: actor } = await supabase
+    .from('members')
+    .select('*')
+    .eq('id', userId)
+    .eq('pin', String(pin || '').trim())
+    .eq('approved', true)
+    .single();
+
+  if (!actor) return json(401, { error: 'Invalid credentials' });
+
+  const isCoach = actor.role === 'مدرب';
+
+  if (action === 'fetch_all') {
+    const [{ data: settings }, { data: sessions }] = await Promise.all([
+      supabase.from('club_settings').select('pack_limit').eq('id', 1).single(),
+      supabase.from('sessions').select('*'),
+    ]);
+
+    if (isCoach) {
+      const [{ data: members }, { data: pending }, { data: attendance }, { data: subscriptions }] =
+        await Promise.all([
+          supabase.from('members').select('*').eq('approved', true).order('created_at', { ascending: false }),
+          supabase.from('members').select('*').eq('approved', false).order('created_at', { ascending: false }),
+          supabase.from('attendance').select('*'),
+          supabase.from('subscriptions').select('*'),
+        ]);
+      return json(200, {
+        user: { id: actor.id, name: actor.name, role: actor.role },
+        packLimit: settings?.pack_limit || 8,
+        members: members || [],
+        pending: pending || [],
+        sessions: sessions || [],
+        attendance: attendance || [],
+        subscriptions: subscriptions || [],
+      });
+    } else {
+      const [{ data: attendance }, { data: subscriptions }] = await Promise.all([
+        supabase.from('attendance').select('*').eq('member_id', actor.id),
+        supabase.from('subscriptions').select('*').eq('member_id', actor.id),
+      ]);
+      return json(200, {
+        user: { id: actor.id, name: actor.name, role: actor.role },
+        packLimit: settings?.pack_limit || 8,
+        members: [{ id: actor.id, name: actor.name, phone: actor.phone, role: actor.role }],
+        pending: [],
+        sessions: sessions || [],
+        attendance: attendance || [],
+        subscriptions: subscriptions || [],
+      });
+    }
+  }
+
+  if (!isCoach) return json(403, { error: 'Coach only' });
+
+  if (action === 'approve_member') {
+    await supabase.from('members').update({ approved: true }).eq('id', data.targetId);
+    return json(200, { ok: true });
+  }
+  if (action === 'delete_member') {
+    await supabase.from('members').delete().eq('id', data.targetId);
+    return json(200, { ok: true });
+  }
+  if (action === 'add_member') {
+    await supabase.from('members').insert({ ...data.member, approved: true });
+    return json(200, { ok: true });
+  }
+  if (action === 'edit_member') {
+    await supabase
+      .from('members')
+      .update({ name: data.name, pin: data.pin })
+      .eq('id', data.targetId);
+    return json(200, { ok: true });
+  }
+  if (action === 'add_session') {
+    await supabase.from('sessions').insert(data.session);
+    return json(200, { ok: true });
+  }
+  if (action === 'delete_session') {
+    await supabase.from('sessions').delete().eq('id', data.targetId);
+    return json(200, { ok: true });
+  }
+  if (action === 'mark_att') {
+    await supabase.from('attendance').upsert(
+      { att_date: data.att_date, member_id: data.member_id, status: data.status },
+      { onConflict: 'att_date,member_id' }
+    );
+    return json(200, { ok: true });
+  }
+  if (action === 'save_limit') {
+    await supabase.from('club_settings').upsert({ id: 1, pack_limit: data.packLimit });
+    return json(200, { ok: true });
+  }
+  if (action === 'upsert_sub') {
+    await supabase.from('subscriptions').upsert(data.sub, { onConflict: 'member_id,month' });
+    return json(200, { ok: true });
+  }
+  if (action === 'delete_sub') {
+    await supabase.from('subscriptions').delete().eq('id', data.targetId);
+    return json(200, { ok: true });
+  }
+
+  return json(400, { error: 'Unknown action' });
+};
