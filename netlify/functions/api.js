@@ -1,272 +1,221 @@
-import { createClient } from '@supabase/supabase-js';
+const { createClient } = require('@supabase/supabase-js');
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const supabase = createClient(supabaseUrl, supabaseKey);
 
+const corsHeaders = {
+  'Content-Type': 'application/json; charset=utf-8',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
 const json = (statusCode, body) => ({
   statusCode,
-  headers: {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
-  },
+  headers: corsHeaders,
   body: JSON.stringify(body),
 });
 
-async function getMemberById(id) {
-  if (!id) return null;
-  const { data, error } = await supabase
-    .from('members')
-    .select('id,name,phone,role,approved,created_at')
-    .eq('id', id)
-    .single();
-  if (error) return null;
-  return data;
-}
-
-export async function handler(event) {
+exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') {
-    return json(200, { ok: true });
+    return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 
+  if (event.httpMethod !== 'POST') {
+    return json(405, { error: 'Method not allowed' });
+  }
+
+  if (!supabaseUrl || !supabaseKey) {
+    return json(500, { error: 'Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY' });
+  }
+
+  let payload = {};
   try {
-    const cleanPath = (event.path || '')
-      .replace(/^\/\.netlify\/functions\/api/, '')
-      .replace(/^\/api/, '');
-    const method = event.httpMethod;
-    const query = event.queryStringParameters || {};
-    const body = event.body ? JSON.parse(event.body) : {};
+    payload = JSON.parse(event.body || '{}');
+  } catch {
+    return json(400, { error: 'Bad JSON' });
+  }
 
-    if (!supabaseUrl || !supabaseKey) {
-      return json(500, { error: 'إعدادات Supabase ناقصة في Netlify' });
-    }
+  const { action } = payload;
 
-    // تسجيل الدخول بالرمز PIN
-    if (method === 'POST' && cleanPath === '/login') {
-      const pin = String(body.pin || '').trim();
-      if (!pin) return json(400, { error: 'أدخل الرمز السري' });
-
-      const { data: matches, error } = await supabase
-        .from('members')
-        .select('id,name,phone,role,approved,created_at')
-        .eq('pin', pin);
-
-      if (error) return json(500, { error: error.message });
-      if (!matches || matches.length === 0) {
-        return json(401, { error: 'الرمز السري غير صحيح' });
-      }
-
-      const member = matches[0];
-      if (!member.approved) {
-        return json(403, { error: 'حسابك بانتظار موافقة المدرب' });
-      }
-
-      return json(200, { member });
-    }
-
-    // طلب حساب جديد (متدرب)
-    if (method === 'POST' && cleanPath === '/register') {
-      const name = String(body.name || '').trim();
-      const phone = String(body.phone || '').trim();
-      const pin = String(body.pin || '').trim();
-      if (!name || pin.length < 4) {
-        return json(400, { error: 'الاسم ورمز PIN (4 أرقام على الأقل) مطلوبان' });
-      }
-
+  try {
+    if (action === 'list_users') {
       const { data, error } = await supabase
         .from('members')
-        .insert({ name, phone, pin, role: 'متدرب', approved: false })
-        .select('id,name,phone,role,approved,created_at')
-        .single();
+        .select('id, name, role')
+        .eq('approved', true)
+        .order('name', { ascending: true });
 
       if (error) return json(500, { error: error.message });
-      return json(201, { member: data });
+      return json(200, { members: data || [] });
     }
 
-    // التحقق من هوية المتصل
-    const actorId = query.actorId || body.actorId;
-    const actor = await getMemberById(actorId);
-    if (!actor || !actor.approved) {
-      return json(401, { error: 'غير مصرح لك بالوصول' });
+    if (action === 'signup') {
+      const name = String(payload.name || '').trim();
+      const phone = String(payload.phone || '').trim();
+      const pin = String(payload.pin || '').trim();
+      if (!name || !pin) return json(400, { error: 'Missing fields' });
+
+      const { error } = await supabase.from('members').insert({
+        name,
+        phone,
+        pin,
+        role: 'متدرب',
+        approved: false,
+      });
+
+      if (error) return json(500, { error: error.message });
+      return json(200, { ok: true });
     }
 
-    // جلب البيانات حسب الدور
-    if (method === 'GET' && cleanPath === '/bootstrap') {
+    const userId = payload.userId;
+    const pin = String(payload.pin || '').trim();
+    if (!userId || !pin) return json(401, { error: 'Invalid credentials' });
+
+    const { data: actor, error: actorErr } = await supabase
+      .from('members')
+      .select('*')
+      .eq('id', userId)
+      .eq('pin', pin)
+      .eq('approved', true)
+      .single();
+
+    if (actorErr || !actor) return json(401, { error: 'Invalid credentials' });
+
+    const isCoach = actor.role === 'مدرب';
+
+    if (action === 'fetch_all') {
       const { data: settings } = await supabase
         .from('club_settings')
         .select('pack_limit')
         .eq('id', 1)
         .single();
 
+      const packLimit = settings?.pack_limit ?? 8;
+
       const { data: sessions } = await supabase
         .from('sessions')
         .select('*')
-        .order('id', { ascending: true });
+        .order('created_at', { ascending: false });
 
-      if (actor.role === 'مدرب') {
-        const { data: members } = await supabase
-          .from('members')
-          .select('id,name,phone,role,approved,created_at')
-          .order('created_at', { ascending: true });
-
-        const { data: attendance } = await supabase
-          .from('attendance')
-          .select('*')
-          .order('att_date', { ascending: false });
-
-        const { data: subscriptions } = await supabase
-          .from('subscriptions')
-          .select('*')
-          .order('month', { ascending: false });
+      if (isCoach) {
+        const [membersRes, pendingRes, attRes, subsRes] = await Promise.all([
+          supabase.from('members').select('*').eq('approved', true).order('created_at', { ascending: true }),
+          supabase.from('members').select('*').eq('approved', false).order('created_at', { ascending: false }),
+          supabase.from('attendance').select('*').order('att_date', { ascending: false }),
+          supabase.from('subscriptions').select('*').order('month', { ascending: false }),
+        ]);
 
         return json(200, {
-          actor,
-          settings: settings || { pack_limit: 8 },
-          members: members || [],
+          user: { id: actor.id, name: actor.name, phone: actor.phone, role: actor.role },
+          packLimit,
+          members: membersRes.data || [],
+          pending: pendingRes.data || [],
           sessions: sessions || [],
-          attendance: attendance || [],
-          subscriptions: subscriptions || [],
+          attendance: attRes.data || [],
+          subscriptions: subsRes.data || [],
         });
       }
 
-      // متدرب: بياناته فقط
-      const { data: attendance } = await supabase
-        .from('attendance')
-        .select('*')
-        .eq('member_id', actor.id)
-        .order('att_date', { ascending: false });
-
-      const { data: subscriptions } = await supabase
-        .from('subscriptions')
-        .select('*')
-        .eq('member_id', actor.id)
-        .order('month', { ascending: false });
+      const [attRes, subsRes] = await Promise.all([
+        supabase.from('attendance').select('*').eq('member_id', actor.id).order('att_date', { ascending: false }),
+        supabase.from('subscriptions').select('*').eq('member_id', actor.id).order('month', { ascending: false }),
+      ]);
 
       return json(200, {
-        actor,
-        settings: settings || { pack_limit: 8 },
-        members: [actor],
+        user: { id: actor.id, name: actor.name, phone: actor.phone, role: actor.role },
+        packLimit,
+        members: [{ id: actor.id, name: actor.name, role: actor.role }],
+        pending: [],
         sessions: sessions || [],
-        attendance: attendance || [],
-        subscriptions: subscriptions || [],
+        attendance: attRes.data || [],
+        subscriptions: subsRes.data || [],
       });
     }
 
-    // صلاحيات المدرب فقط للعمليات التالية
-    if (actor.role !== 'مدرب') {
-      return json(403, { error: 'هذه العملية مخصصة للمدربين فقط' });
-    }
+    if (!isCoach) return json(403, { error: 'Coach only' });
 
-    if (method === 'POST' && cleanPath === '/members') {
-      const { name, phone, pin, role } = body;
-      const { data, error } = await supabase
-        .from('members')
-        .insert({
-          name: String(name || '').trim(),
-          phone: String(phone || '').trim(),
-          pin: String(pin || '1234').trim(),
-          role: role === 'مدرب' ? 'مدرب' : 'متدرب',
-          approved: true,
-        })
-        .select('id,name,phone,role,approved,created_at')
-        .single();
-      if (error) return json(500, { error: error.message });
-      return json(201, { member: data });
-    }
+    const targetId = payload.targetId || payload.data?.targetId;
 
-    if (method === 'PATCH' && cleanPath.startsWith('/members/')) {
-      const id = cleanPath.replace('/members/', '');
-      const patch = {};
-      if (typeof body.approved === 'boolean') patch.approved = body.approved;
-      if (typeof body.name === 'string') patch.name = body.name.trim();
-      if (typeof body.phone === 'string') patch.phone = body.phone.trim();
-      if (typeof body.role === 'string') patch.role = body.role;
-      if (typeof body.pin === 'string' && body.pin.trim().length >= 4) {
-        patch.pin = body.pin.trim();
-      }
-
-      const { data, error } = await supabase
-        .from('members')
-        .update(patch)
-        .eq('id', id)
-        .select('id,name,phone,role,approved,created_at')
-        .single();
-      if (error) return json(500, { error: error.message });
-      return json(200, { member: data });
-    }
-
-    if (method === 'DELETE' && cleanPath.startsWith('/members/')) {
-      const id = cleanPath.replace('/members/', '');
-      const { error } = await supabase.from('members').delete().eq('id', id);
+    if (action === 'approve_member') {
+      const { error } = await supabase.from('members').update({ approved: true }).eq('id', targetId);
       if (error) return json(500, { error: error.message });
       return json(200, { ok: true });
     }
 
-    if (method === 'POST' && cleanPath === '/sessions') {
-      const { day, time, title } = body;
-      const { data, error } = await supabase
-        .from('sessions')
-        .insert({
-          day: String(day || '').trim(),
-          time: String(time || '').trim(),
-          title: String(title || 'حصة فروسية').trim(),
-        })
-        .select('*')
-        .single();
-      if (error) return json(500, { error: error.message });
-      return json(201, { session: data });
-    }
-
-    if (method === 'DELETE' && cleanPath.startsWith('/sessions/')) {
-      const id = cleanPath.replace('/sessions/', '');
-      const { error } = await supabase.from('sessions').delete().eq('id', id);
+    if (action === 'delete_member') {
+      const { error } = await supabase.from('members').delete().eq('id', targetId);
       if (error) return json(500, { error: error.message });
       return json(200, { ok: true });
     }
 
-    if (method === 'POST' && cleanPath === '/attendance') {
-      const { att_date, member_id, status } = body;
-      const { data, error } = await supabase
+    if (action === 'edit_member') {
+      const m = payload.data?.member || payload.member || {};
+      const { error } = await supabase
+        .from('members')
+        .update({ name: m.name, pin: m.pin, role: m.role })
+        .eq('id', targetId || m.id);
+      if (error) return json(500, { error: error.message });
+      return json(200, { ok: true });
+    }
+
+    if (action === 'add_member') {
+      const m = payload.data?.member || payload.member || {};
+      const { error } = await supabase.from('members').insert({ ...m, approved: true });
+      if (error) return json(500, { error: error.message });
+      return json(200, { ok: true });
+    }
+
+    if (action === 'add_session') {
+      const session = payload.data?.session || payload.session || {};
+      const { error } = await supabase.from('sessions').insert(session);
+      if (error) return json(500, { error: error.message });
+      return json(200, { ok: true });
+    }
+
+    if (action === 'delete_session') {
+      const { error } = await supabase.from('sessions').delete().eq('id', targetId);
+      if (error) return json(500, { error: error.message });
+      return json(200, { ok: true });
+    }
+
+    if (action === 'mark_att') {
+      const d = payload.data || {};
+      const { error } = await supabase
         .from('attendance')
         .upsert(
-          { att_date, member_id, status },
-          { onConflict: 'att_date,member_id' }
-        )
-        .select('*')
-        .single();
+          { member_id: d.member_id, att_date: d.att_date, status: d.status },
+          { onConflict: 'member_id,att_date' }
+        );
       if (error) return json(500, { error: error.message });
-      return json(200, { attendance: data });
+      return json(200, { ok: true });
     }
 
-    if (method === 'POST' && cleanPath === '/subscriptions') {
-      const { member_id, month, amount, status } = body;
-      const { data, error } = await supabase
+    if (action === 'save_limit') {
+      const packLimit = Number(payload.data?.packLimit ?? payload.packLimit ?? 8);
+      const { error } = await supabase.from('club_settings').upsert({ id: 1, pack_limit: packLimit });
+      if (error) return json(500, { error: error.message });
+      return json(200, { ok: true });
+    }
+
+    if (action === 'upsert_sub') {
+      const subData = payload.subData || payload.data?.subData || {};
+      const { error } = await supabase
         .from('subscriptions')
-        .upsert(
-          { member_id, month, amount: Number(amount || 0), status },
-          { onConflict: 'member_id,month' }
-        )
-        .select('*')
-        .single();
+        .upsert(subData, { onConflict: 'member_id,month' });
       if (error) return json(500, { error: error.message });
-      return json(200, { subscription: data });
+      return json(200, { ok: true });
     }
 
-    if (method === 'PATCH' && cleanPath === '/settings') {
-      const pack_limit = Math.max(1, Number(body.pack_limit || 8));
-      const { data, error } = await supabase
-        .from('club_settings')
-        .upsert({ id: 1, pack_limit }, { onConflict: 'id' })
-        .select('pack_limit')
-        .single();
+    if (action === 'delete_sub') {
+      const { error } = await supabase.from('subscriptions').delete().eq('id', targetId);
       if (error) return json(500, { error: error.message });
-      return json(200, { settings: data });
+      return json(200, { ok: true });
     }
 
-    return json(404, { error: 'المسار غير موجود' });
+    return json(400, { error: 'Unknown action' });
   } catch (err) {
-    return json(500, { error: err.message || 'خطأ في الخادم' });
+    return json(500, { error: err.message || 'Server error' });
   }
-}
+};
